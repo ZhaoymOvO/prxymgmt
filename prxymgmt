@@ -1,0 +1,390 @@
+#!/usr/bin/env python3
+"""
+prxymgmt - PRoXY ManaGeMenT
+
+cli tool that can manage macOS system proxy
+"""
+
+from __future__ import annotations
+
+import sys
+import subprocess
+import argparse
+from typing import Literal
+
+ver = "1.0"
+
+# -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+# set command line general arguments
+# -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+
+cmd: str = "/usr/sbin/networksetup"
+getDevices: str = "-listallnetworkservices"
+
+setHttpProxy: str = "-setwebproxy"
+setHttpsProxy: str = "-setsecurewebproxy"
+setSocks5Proxy: str = "-setsocksfirewallproxy"
+
+setHttpProxyState: str = "-setwebproxystate"
+setHttpsProxyState: str = "-setsecurewebproxystate"
+setSocks5ProxyState: str = "-setsocksfirewallproxystate"
+
+getHttpProxyStat: str = "-getwebproxy"
+getHttpsProxyStat: str = "-getsecurewebproxy"
+getSocks5ProxyStat: str = "-getsocksfirewallproxy"
+
+networkDevices: list[str] = []
+
+# -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+# define functions that call `networksetup`
+# -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+
+
+def getNetworkDevices() -> list[str]:
+    """
+    get network devices
+
+    Returns:
+        list[str]: a list of network devices returned by `networksetup`
+    """
+    try:
+        result = subprocess.run(
+            [cmd, getDevices],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return result.stdout.splitlines()[1:]
+    except subprocess.CalledProcessError:
+        # print("try to get network devices list error, please try again.")
+        return []
+
+
+def getProxyStat(device: str, protocol: str = "http") -> str:
+    """
+    get proxy status of specified device
+
+    Args:
+        device (str): target device
+        protocol (str, optional): target protocol. defaults to "http".
+
+    Returns:
+        str: status string that returned from `networksetup`
+    """
+    result = ""
+    getArg = ""
+    if protocol == "http":
+        getArg = getHttpProxyStat
+    elif protocol == "https":
+        getArg = getHttpsProxyStat
+    elif protocol == "socks5":
+        getArg = getSocks5ProxyStat
+    try:
+        result = subprocess.run(
+            [cmd, getArg, device],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return f"Device: {device}\n" + result.stdout.strip()
+    except subprocess.CalledProcessError:
+        return ""
+
+
+def setProxyStat(device: str, status: bool, protocol: str = "http") -> bool:
+    """
+    set status of proxy
+
+    Args:
+        device (str): target device
+        status (bool): target status, True for on, False for off
+        protocol (str, optional): target protocol. defaults to "http".
+
+    Returns:
+        bool: function call status, True for success, False for failed
+    """
+    setArg = ""
+    if protocol == "http":
+        setArg = setHttpProxyState
+    elif protocol == "https":
+        setArg = setHttpsProxyState
+    elif protocol == "socks5":
+        setArg = setSocks5ProxyState
+    try:
+        subprocess.run(
+            [cmd, setArg, device, "on" if status else "off"],
+            check=True,
+            capture_output=False,
+        )
+        return True
+    except subprocess.CalledProcessError:
+        # print(f"turn on/off {device}'s {protocol} proxy failed, please try again.")
+        return False
+
+
+def setProxyServer(
+    port: int,
+    device: str,
+    protocol: str = "http",
+    url: str = "localhost",
+) -> bool:
+    """
+    set proxy server
+
+    Args:
+        port (int): target port
+        device (str): target device
+        protocol (str, optional): target protocol. defaults to "http".
+        url (str, optional): target url. defaults to "localhost".
+
+    Returns:
+        bool: function call status, True for success, False for failed
+    """
+    setArg = ""
+    if protocol == "http":
+        setArg = setHttpProxy
+    elif protocol == "https":
+        setArg = setHttpsProxy
+    elif protocol == "socks5":
+        setArg = setSocks5Proxy
+    try:
+        subprocess.run(
+            [cmd, setArg, device, url, str(port)],
+            check=True,
+            capture_output=False,
+        )
+        return True
+    except subprocess.CalledProcessError:
+        return False
+
+
+# -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+# define functions for script own CLI interface
+# -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+
+
+def getInput(
+    dtype: Literal["str", "int", "float"] = "str", tips: str = "", isStrip: bool = False
+):
+    """
+    get user input and convert to detected data type
+
+    Args:
+        dtype (Literal[&quot;str&quot;, &quot;int&quot;, &quot;float&quot;], optional): target data type. defaults to "str".
+        tips (str, optional): tips that shows to user. defaults to "".
+        isStrip (bool, optional): does it need to strip. defaults to False.
+
+    Returns:
+        str | int | float: converted user input
+    """
+    result = None
+    if tips:
+        tips += " "
+    while True:
+        userInput = input(tips)
+        if dtype == "str":
+            if isStrip:
+                result = userInput.strip()
+            else:
+                result = userInput
+        elif dtype == "int":
+            try:
+                i = int(userInput)
+                f = float(userInput)
+                if i != f:
+                    print("[-] expected int but float, loss of precision")
+                    continue
+                else:
+                    result = i
+            except ValueError:
+                print("[-] expected int but something else")
+                continue
+        elif dtype == "float":
+            try:
+                result = float(userInput)
+            except ValueError:
+                print("[-] expected float but something else")
+                continue
+        if result:
+            break
+        else:
+            continue
+    return result
+
+
+helptext = """commands:
+    q, e, quit, exit    exit this script
+    h, help             get help
+    l, ls, list         list devices"""
+
+
+def cli():
+    """
+    bring user into command line mode
+    """
+    print(f"PRoXY ManaGeMenT (ver {ver})\ntype `h` or `help` to get help")
+    while True:
+        userInput = getInput("str", "prxymgmt> ", True)
+        if userInput in ["h", "help"]:
+            print(helptext)
+        elif userInput in ["q", "quit", "e", "exit"]:
+            break
+        elif userInput in ["l", "ls", "list"]:
+            devices = getNetworkDevices()
+            if not devices:
+                print("[-] cannot get devices list")
+            else:
+                print("id | device")
+                for i, v in enumerate(devices):
+                    print(f"{i:>2d} | {v}")
+        elif userInput in ["st", "sta", "stat"]:
+            pass
+
+
+# -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+# define functions for CLI argument mode parser
+# -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+
+
+def printDevices(_args):
+    """
+    print devices to stdout
+    """
+    devicesList = getNetworkDevices()
+    if devicesList:
+        print("id | device")
+        for i, v in enumerate(devicesList):
+            print(f"{i:>2d} | {v}")
+    else:
+        print("[-] cannot get devices list")
+
+
+def getDeviceById(deviceId: int) -> str | None:
+    """
+    get network device name by device id with bounds check
+
+    Args:
+        deviceId (int): target device id
+
+    Returns:
+        str | None: device name if valid, otherwise None
+    """
+    devices = getNetworkDevices()
+    if not devices:
+        print("[-] cannot get devices list")
+        return None
+    if not 0 <= deviceId < len(devices):
+        print(f"[-] invalid device id: {deviceId}, valid range is 0..{len(devices) - 1}")
+        return None
+    return devices[deviceId]
+
+
+def getStatus(args):
+    """
+    get proxy status and print to stdout
+    """
+    device = getDeviceById(args.device)
+    if device is not None:
+        result = getProxyStat(device, args.protocol)
+        if not result:
+            print("[-] cannot get proxy status")
+        else:
+            print(result)
+
+
+def on(args):
+    """
+    turn on proxy
+    """
+    device = getDeviceById(args.device)
+    if device is not None:
+        result = setProxyStat(device, True, args.protocol)
+        if not result:
+            print("[-] cannot turn on proxy")
+
+
+def off(args):
+    """
+    turn off proxy
+    """
+    device = getDeviceById(args.device)
+    if device is not None:
+        result = setProxyStat(device, False, args.protocol)
+        if not result:
+            print("[-] cannot turn off proxy")
+
+
+def setProxy(args):
+    """
+    change proxy settings
+    """
+    device = getDeviceById(args.device)
+    if device is not None:
+        result = setProxyServer(args.port, device, args.protocol, args.host)
+        if not result:
+            print("[-] cannot change proxy settings")
+
+
+scriptDesc = (
+    f"PRoXY ManaGeMenT, cli tool that can manage macOS system proxy (ver {ver})"
+)
+
+commonParser = argparse.ArgumentParser(add_help=False)
+commonParser.add_argument(
+    "-d",
+    "--device",
+    required=True,
+    type=int,
+    help="device id, use `prxymgmt ls` to get it",
+)
+commonParser.add_argument(
+    "-p",
+    "--protocol",
+    default="http",
+    choices=["http", "https", "socks5"],
+    help="target protocol",
+)
+parser = argparse.ArgumentParser(description=scriptDesc)
+subparsers = parser.add_subparsers(dest="command", required=True, help="")
+
+listParse = subparsers.add_parser("ls", help="list devices")
+listParse.set_defaults(func=printDevices)
+
+getStat = subparsers.add_parser("stat", parents=[commonParser], help="get status")
+getStat.set_defaults(func=getStatus)
+
+turnOn = subparsers.add_parser("on", parents=[commonParser], help="turn on proxy")
+turnOn.set_defaults(func=on)
+
+turnOff = subparsers.add_parser("off", parents=[commonParser], help="turn off proxy")
+turnOff.set_defaults(func=off)
+
+setConf = subparsers.add_parser(
+    "set", parents=[commonParser], help="set proxy settings"
+)
+setConf.add_argument("-H", "--host", default="localhost", help="target host")
+setConf.add_argument("-P", "--port", type=int, required=True, help="target port")
+setConf.set_defaults(func=setProxy)
+
+
+# -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+# script entrance
+# -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
+
+
+def isMacOS() -> bool:
+    """
+    check if system is macOS
+    """
+    return sys.platform == "darwin"
+
+
+if __name__ == "__main__":
+    if not isMacOS():
+        print("[-] this is a macOS only system management script")
+    elif len(sys.argv) == 1:
+        print("[-] need arguments, see `prxymgmt -h`")
+        # cli()
+    elif len(sys.argv) > 1:
+        args = parser.parse_args()
+        args.func(args)
